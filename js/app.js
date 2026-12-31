@@ -385,6 +385,12 @@ document.addEventListener('DOMContentLoaded', () => {
   urlAuthorParam = getUrlAuthor();
   urlKeywordsParam = getUrlKeywords();
 
+  if (Heat.trending) {
+    Heat.init();
+    return;
+  }
+  if (!isJsonMode()) Heat.init();
+
   fetchAvailableDates().then(() => {
     if (availableDates.length > 0) {
       loadPapersByDate(availableDates[0]);
@@ -979,7 +985,7 @@ function filterByCategory(category) {
   currentCategory = category;
 
   // 如果不是JSON模式，才更新URL参数
-  if (!isJsonMode()) {
+  if (!Heat.trending && !isJsonMode()) {
     const url = new URL(window.location);
     if (category === 'all') {
       url.searchParams.delete('category');
@@ -1086,6 +1092,7 @@ function formatAuthorsForCard(authorsString, authorTerms = []) {
 }
 
 function renderPapers() {
+  if (Heat.trending && !Heat.ready) return;
   const container = document.getElementById('paperContainer');
   container.innerHTML = '';
   container.className = `paper-container ${currentView === 'list' ? 'list-view' : ''}`;
@@ -1322,6 +1329,7 @@ function renderPapers() {
   }
   
   // 存储当前过滤后的论文列表，用于箭头键导航
+  filteredPapers = Heat.rank(filteredPapers);
   currentFilteredPapers = [...filteredPapers];
   
   if (filteredPapers.length === 0) {
@@ -1371,11 +1379,6 @@ function renderPapers() {
     const rankStr = String(index + 1).padStart(2, '0');
     const rankClass = index === 0 ? 'rank-1' : index === 1 ? 'rank-2' : index === 2 ? 'rank-3' : '';
 
-    const stars = paper.code_stars > 0 ? ` ★ ${escapeHtml(paper.code_stars)}` : '';
-    const codeLink = paper.code_url
-      ? `<a class="card-code" href="${escapeHtml(paper.code_url)}" target="_blank" rel="noopener">Code${stars}</a>`
-      : '';
-
     paperCard.innerHTML = `
       <div class="card-meta-bar">
         <div class="card-meta-left">
@@ -1384,12 +1387,14 @@ function renderPapers() {
           <span class="card-date-inline">${escapeHtml(paper.date)}</span>
           ${paper.isMatched ? '<span class="match-pill" title="Matched filter">Matched</span>' : ''}
         </div>
+        ${Heat.badge(paper)}
       </div>
       <h3 class="paper-card-title">${highlightedTitle}</h3>
       <p class="paper-card-authors">${formattedAuthors}</p>
       <p class="paper-card-summary">${highlightedSummary}</p>
+      ${Heat.topics(paper)}
       <div class="paper-card-footer">
-        ${codeLink}
+        ${Heat.links(paper)}
         <span class="paper-card-link">Read &rarr;</span>
       </div>
     `;
@@ -1463,6 +1468,7 @@ function showPaperDetails(paper, paperIndex) {
         <div><strong>Categories:</strong> ${escapeHtml(categoryDisplay)} · <strong>Date:</strong> ${formatDate(paper.date)}</div>
       </div>
 
+      ${Heat.details(paper)}
       <h3>TL;DR</h3>
       <p>${highlightedSummary}</p>
       
@@ -1503,8 +1509,9 @@ function showPaperDetails(paper, paperIndex) {
   // --- GitHub Button Logic ---
   const githubLink = document.getElementById('githubLink');
   
-  if (paper.code_url) {
-    githubLink.href = paper.code_url;
+  const codeUrl = Heat.codeUrl(paper);
+  if (codeUrl) {
+    githubLink.href = codeUrl;
     githubLink.style.display = 'flex'; 
     githubLink.title = "View Code on GitHub";
   } else {

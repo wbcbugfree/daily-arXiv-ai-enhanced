@@ -1,5 +1,6 @@
 document.addEventListener('DOMContentLoaded', () => {
   initSettings();
+  Topics.initSettings();
   initEventListeners();
   fetchGitHubStats();
 });
@@ -404,6 +405,7 @@ function saveSettings() {
   // 保存设置到localStorage
   localStorage.setItem('preferredKeywords', JSON.stringify(keywords));
   localStorage.setItem('preferredAuthors', JSON.stringify(authors));
+  Topics.saveSettings();
   
   // 显示保存成功提示，添加成功图标
   showNotification('Settings saved successfully!', 'success');
@@ -411,6 +413,7 @@ function saveSettings() {
 
 // 重置设置
 function resetSettings() {
+  Topics.resetSettings();
   // 重置关键词
   const selectedKeywordsContainer = document.getElementById('selectedKeywords');
   selectedKeywordsContainer.innerHTML = '';

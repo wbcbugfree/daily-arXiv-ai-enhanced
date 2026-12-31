@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <link rel="stylesheet" href="css/papers.css?v=2.2.0">
+    <link rel="stylesheet" href="css/heat.css?v=1">
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 
     <!-- Authentication Scripts -->
@@ -41,6 +42,7 @@
 
                 <nav class="site-nav" aria-label="Primary Navigation">
                     <a href="index.html" class="site-nav-link active" aria-current="page">Papers</a>
+                    <a href="index.html?view=trending" class="site-nav-link">Trending</a>
                     <a href="statistic.html" class="site-nav-link">Statistics</a>
                     <a href="settings.html" class="site-nav-link">Settings</a>
                 </nav>
@@ -122,6 +124,19 @@
                 </div>
             </div>
 
+            <section id="trendingHeader" class="trend-intro" hidden aria-label="Trending overview"></section>
+            <div id="heatToolbar" class="heat-toolbar" hidden>
+                <div class="topic-control">
+                    <select id="topicFilter" aria-label="Filter by topic"></select>
+                    <span id="heatCount" aria-live="polite"></span>
+                </div>
+                <div class="sort-controls" role="group" aria-label="Sort papers">
+                    <button data-sort="default" title="Original order with your preferences">Default</button>
+                    <button data-sort="smart" title="Prioritize your matches, then rank by heat">Smart</button>
+                    <button data-sort="heat" title="Rank by community interest, growth and open resources">Heat</button>
+                    <button data-sort="rising" title="Rank by recent growth. First observations use estimates.">Rising</button>
+                </div>
+            </div>
             <div class="paper-container" id="paperContainer">
                 <div class="loading-container">
                     <div class="loading-spinner"></div>
@@ -193,6 +208,8 @@
         </svg>
     </button>
 
-    <script src="js/app.js?v=2.3.2"></script>
+    <script src="js/topics.js?v=1"></script>
+    <script src="js/heat.js?v=1"></script>
+    <script src="js/app.js?v=3"></script>
 </body>
 </html>

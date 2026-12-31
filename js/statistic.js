@@ -8,8 +8,12 @@ let papersLoadRequestId = 0;
 
 document.addEventListener('DOMContentLoaded', () => {
   // Check screen size
+  const smallScreen = window.matchMedia('(max-width: 767px)');
   const checkScreenSize = () => {
-    if (window.innerWidth < 768) {
+    const notice = document.querySelector('.screen-size-warning');
+    if (!smallScreen.matches) {
+      notice?.remove();
+    } else if (!notice) {
       const warningModal = document.createElement('div');
       warningModal.className = 'screen-size-warning';
       warningModal.innerHTML = `
@@ -24,8 +28,8 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   checkScreenSize();
-  // Recheck on window resize
-  window.addEventListener('resize', checkScreenSize);
+  // Avoid stacking notices when a mobile browser resizes its viewport.
+  smallScreen.addEventListener('change', checkScreenSize);
 
   initEventListeners();
   fetchGitHubStats();
@@ -210,10 +214,12 @@ function initDatePicker() {
     defaultDate: availableDates[0],
     enable: [
       function(date) {
-        // 只启用有效日期
-        const dateStr = date.getFullYear() + "-" + 
-                        String(date.getMonth() + 1).padStart(2, '0') + "-" + 
-                        String(date.getDate()).padStart(2, '0');
+        const dateStr = formatDateForAPI(date);
+        // Flatpickr blocks ranges that cross disabled days. The loader
+        // already limits requests to files present in the date index.
+        if (isRangeMode) {
+          return dateStr >= availableDates[availableDates.length - 1] && dateStr <= availableDates[0];
+        }
         return !!enabledDatesMap[dateStr];
       }
     ],
@@ -475,7 +481,7 @@ async function loadPapersByDateRange(startDate, endDate) {
     // 只在日期范围模式下创建趋势图
     if (startDate !== endDate) {
       // 创建折线图
-      const margin = {top: 20, right: 180, bottom: 80, left: 60}; // 增加底部边距以适应更长的日期标签
+      const margin = {top: 20, right: 210, bottom: 80, left: 60};
       const width = document.getElementById('trendChart').offsetWidth - margin.left - margin.right;
       const height = 400 - margin.top - margin.bottom;
 

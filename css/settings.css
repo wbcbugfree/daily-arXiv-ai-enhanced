@@ -118,7 +118,11 @@
   border: 1px dashed var(--border-color);
 }
 
-.selected-tags .category-tag {
+.selected-tags .category-button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-family: var(--font-sans);
   display: inline-flex;
   align-items: center;
   background: linear-gradient(135deg, rgba(102, 126, 234, 0.1) 0%, rgba(118, 75, 162, 0.1) 100%);
@@ -133,13 +137,14 @@
   border: 1px solid rgba(102, 126, 234, 0.2);
 }
 
-.selected-tags .category-tag:hover {
+.selected-tags .category-button:hover {
   background: linear-gradient(135deg, rgba(102, 126, 234, 0.15) 0%, rgba(118, 75, 162, 0.15) 100%);
   transform: translateY(-1px);
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
 }
 
 .remove-tag {
+  flex-shrink: 0;
   background: none;
   border: none;
   color: var(--primary-color);
@@ -366,6 +371,23 @@
 
 /* 响应式设计 */
 @media (max-width: 768px) {
+  .keyword-section-title-left {
+    font-size: 17px;
+  }
+
+  .settings-card {
+    padding: 14px;
+  }
+
+  .settings-input {
+    min-width: 0;
+    padding-inline: 10px;
+  }
+
+  .add-tag-button {
+    min-width: 64px;
+  }
+
   .settings-page {
     padding: 16px;
   }
@@ -390,4 +412,4 @@
   .settings-actions button {
     width: 100%;
   }
-} 
+}
