@@ -43,7 +43,7 @@ def run_crawl(output, settings=None, spider="arxiv"):
         settings = (settings if settings is not None else get_project_settings()).copy()
         settings.set("FEEDS", {staged.as_uri(): {
             "format": "jsonlines", "encoding": "utf-8",
-            "overwrite": True, "store_empty": True,
+            "mode": "overwrite", "store_empty": True,
         }}, priority="cmdline")
         process = CrawlerProcess(settings)
         crawler = process.create_crawler(spider)

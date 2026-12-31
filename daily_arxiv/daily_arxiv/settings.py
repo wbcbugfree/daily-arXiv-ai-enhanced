@@ -19,6 +19,9 @@ NEWSPIDER_MODULE = "daily_arxiv.spiders"
 # Obey robots.txt rules
 ROBOTSTXT_OBEY = True
 
+# Batch crawls do not need Scrapy's local remote-control HTTP server.
+REMOTE_CONTROL_ENABLED = False
+
 # Configure maximum concurrent requests performed by Scrapy (default: 16)
 # CONCURRENT_REQUESTS = 32
 

@@ -19,6 +19,7 @@ from tqdm import tqdm
 
 import langchain_core.exceptions
 from langchain_openai import ChatOpenAI
+from pydantic import ValidationError
 from langchain.prompts import (
     ChatPromptTemplate,
     SystemMessagePromptTemplate,
@@ -243,20 +244,26 @@ def process_single_item(
             if attempt > 0:
                 print(f"Success on attempt {attempt + 1} for {item.get('id', 'unknown')}", file=sys.stderr)
             break
-        except langchain_core.exceptions.OutputParserException as e:
+        except (langchain_core.exceptions.OutputParserException, ValidationError) as e:
             if attempt < max_retries - 1:
-                print(f"OutputParserException on attempt {attempt + 1} for {item.get('id', 'unknown')}, retrying...", file=sys.stderr)
+                print(f"{type(e).__name__} on attempt {attempt + 1} for {item.get('id', 'unknown')}, retrying...", file=sys.stderr)
                 time.sleep(1)  # Brief delay before retry to avoid hammering the API
                 continue
             
             # Final attempt failed, try to extract partial data
-            error_msg = str(e)
             partial_data = {}
-            
-            if "Function Structure arguments:" in error_msg:
+
+            if isinstance(e, ValidationError):
+                # Only read model-level inputs, never a nested invalid value.
+                for error in e.errors(include_url=False):
+                    candidate = error.get("input")
+                    if error["type"] == "missing" and isinstance(candidate, dict):
+                        partial_data = candidate
+                        break
+            elif "Function Structure arguments:" in str(e):
                 try:
                     # 提取 JSON 字符串
-                    json_str = error_msg.split("Function Structure arguments:", 1)[1].strip().split('are not valid JSON')[0].strip()
+                    json_str = str(e).split("Function Structure arguments:", 1)[1].strip().split('are not valid JSON')[0].strip()
                     # 预处理 LaTeX 数学符号 - 使用四个反斜杠来确保正确转义
                     json_str = json_str.replace('\\', '\\\\')
                     # 尝试解析修复后的 JSON

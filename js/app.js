@@ -506,40 +506,15 @@ function initEventListeners() {
     }
   });
   
-  // 添加鼠标滚轮横向滚动支持
-  const categoryScroll = document.querySelector('.category-scroll');
-  const keywordScroll = document.querySelector('.keyword-scroll');
-  const authorScroll = document.querySelector('.author-scroll');
-  
-  // 为类别滚动添加鼠标滚轮事件
-  if (categoryScroll) {
-    categoryScroll.addEventListener('wheel', function(e) {
-      if (e.deltaY !== 0) {
-        e.preventDefault();
-        this.scrollLeft += e.deltaY;
-      }
+  // Both author and keyword tags now live in the same horizontal filter row.
+  document.querySelectorAll('.category-scroll, .filter-scroll').forEach(row => {
+    row.addEventListener('wheel', event => {
+      if (!event.deltaY || event.deltaX || event.ctrlKey) return;
+      const previous = row.scrollLeft;
+      row.scrollLeft += event.deltaY;
+      if (row.scrollLeft !== previous) event.preventDefault();
     });
-  }
-  
-  // 为关键词滚动添加鼠标滚轮事件
-  if (keywordScroll) {
-    keywordScroll.addEventListener('wheel', function(e) {
-      if (e.deltaY !== 0) {
-        e.preventDefault();
-        this.scrollLeft += e.deltaY;
-      }
-    });
-  }
-  
-  // 为作者滚动添加鼠标滚轮事件
-  if (authorScroll) {
-    authorScroll.addEventListener('wheel', function(e) {
-      if (e.deltaY !== 0) {
-        e.preventDefault();
-        this.scrollLeft += e.deltaY;
-      }
-    });
-  }
+  });
 
   // 其他事件监听器...
   const categoryButtons = document.querySelectorAll('.category-button');
@@ -940,7 +915,7 @@ function parseJsonlData(jsonlText, date) {
         method: paper.AI && paper.AI.method ? paper.AI.method : '',
         result: paper.AI && paper.AI.result ? paper.AI.result : '',
         conclusion: paper.AI && paper.AI.conclusion ? paper.AI.conclusion : '',
-        code_url: paper.code_url || '',
+        code_url: /^https?:\/\//i.test(paper.code_url) ? paper.code_url : '',
         code_stars: paper.code_stars || 0,
         code_last_update: paper.code_last_update || ''
       });
@@ -1369,9 +1344,8 @@ function renderPapers() {
       paperCard.title = `匹配: ${paper.matchReason.join(' | ')}`;
     }
     
-    const categoryTags = paper.allCategories ? 
-      paper.allCategories.map(cat => `<span class="category-tag">${escapeHtml(cat)}</span>`).join('') :
-      `<span class="category-tag">${escapeHtml(paper.category)}</span>`;
+    const categoryTags = paper.category
+      .map(cat => `<span class="category-tag">${escapeHtml(cat)}</span>`).join('');
     
     // 组合需要高亮的词：关键词 + 文本搜索
     const titleSummaryTerms = [];
@@ -1394,45 +1368,34 @@ function renderPapers() {
     // 格式化作者列表（应用截断规则和高亮）
     const formattedAuthors = formatAuthorsForCard(paper.authors, authorTerms);
     
-    // 构建 GitHub 按钮 HTML
-    // let githubHtml = '';
-    // if (paper.code_url) {
-    //   const stars = paper.code_stars ? `<span class="github-stars">★ ${paper.code_stars}</span>` : '';
-    //   const isHot = paper.code_stars > 100;
-      
-    //   githubHtml = `
-    //     <a href="${paper.code_url}" target="_blank" class="github-link" title="View Code" onclick="event.stopPropagation()">
-    //       <svg height="16" width="16" viewBox="0 0 16 16" fill="currentColor" style="vertical-align: text-bottom; margin-right: 4px;">
-    //         <path fill-rule="evenodd" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path>
-    //       </svg>
-    //       Code ${stars}
-    //       ${isHot ? '<span class="hot-icon">🔥</span>' : ''}
-    //     </a>
-    //   `;
-    // }
+    const rankStr = String(index + 1).padStart(2, '0');
+    const rankClass = index === 0 ? 'rank-1' : index === 1 ? 'rank-2' : index === 2 ? 'rank-3' : '';
+
+    const stars = paper.code_stars > 0 ? ` ★ ${escapeHtml(paper.code_stars)}` : '';
+    const codeLink = paper.code_url
+      ? `<a class="card-code" href="${escapeHtml(paper.code_url)}" target="_blank" rel="noopener">Code${stars}</a>`
+      : '';
 
     paperCard.innerHTML = `
-      <div class="paper-card-index">${index + 1}</div>
-      ${paper.isMatched ? '<div class="match-badge" title="匹配您的搜索条件"></div>' : ''}
-      <div class="paper-card-header">
-        <h3 class="paper-card-title">${highlightedTitle}</h3>
-        <p class="paper-card-authors">${formattedAuthors}</p>
-        <div class="paper-card-categories">
+      <div class="card-meta-bar">
+        <div class="card-meta-left">
+          <span class="card-rank ${rankClass}">#${rankStr}</span>
           ${categoryTags}
+          <span class="card-date-inline">${escapeHtml(paper.date)}</span>
+          ${paper.isMatched ? '<span class="match-pill" title="Matched filter">Matched</span>' : ''}
         </div>
       </div>
-      <div class="paper-card-body">
-        <p class="paper-card-summary">${highlightedSummary}</p>
-        <div class="paper-card-footer">
-          <div class="footer-left">
-            <span class="paper-card-date">${formatDate(paper.date)}</span>
-          </div>
-          <span class="paper-card-link">Details</span>
-        </div>
+      <h3 class="paper-card-title">${highlightedTitle}</h3>
+      <p class="paper-card-authors">${formattedAuthors}</p>
+      <p class="paper-card-summary">${highlightedSummary}</p>
+      <div class="paper-card-footer">
+        ${codeLink}
+        <span class="paper-card-link">Read &rarr;</span>
       </div>
     `;
     
-    paperCard.addEventListener('click', () => {
+    paperCard.addEventListener('click', (event) => {
+      if (event.target.closest('a')) return;
       currentPaperIndex = index; // 记录当前点击的论文索引
       showPaperDetails(paper, index + 1);
     });
@@ -1464,9 +1427,7 @@ function showPaperDetails(paper, paperIndex) {
   
   const abstractText = paper.details || '';
   
-  const categoryDisplay = paper.allCategories ? 
-    paper.allCategories.join(', ') : 
-    paper.category;
+  const categoryDisplay = paper.category.join(', ');
   
   // 高亮作者（作者过滤 + 文本搜索）
   const modalAuthorTerms = [];
@@ -1497,11 +1458,11 @@ function showPaperDetails(paper, paperIndex) {
   
   const modalContent = `
     <div class="paper-details ${matchedPaperClass}">
-      <p><strong>Authors: </strong>${highlightedAuthors}</p>
-      <p><strong>Categories: </strong>${escapeHtml(categoryDisplay)}</p>
-      <p><strong>Date: </strong>${formatDate(paper.date)}</p>
-      
-      
+      <div class="modal-meta-list">
+        <div><strong>Authors:</strong> ${highlightedAuthors}</div>
+        <div><strong>Categories:</strong> ${escapeHtml(categoryDisplay)} · <strong>Date:</strong> ${formatDate(paper.date)}</div>
+      </div>
+
       <h3>TL;DR</h3>
       <p>${highlightedSummary}</p>
       
@@ -1818,7 +1779,7 @@ function togglePdfSize(button) {
     // 添加遮罩层
     const overlay = document.createElement('div');
     overlay.className = 'pdf-overlay';
-    document.body.appendChild(overlay);
+    document.getElementById('modalBody').appendChild(overlay);
     
     // 点击遮罩层时收起PDF
     overlay.addEventListener('click', () => {
