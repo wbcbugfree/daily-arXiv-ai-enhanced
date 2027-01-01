@@ -105,6 +105,29 @@ def has_trackable_links(links: Dict[str, Any]) -> bool:
     )
 
 
+def merge_links(previous: Dict[str, Any], fresh: Dict[str, Any]) -> Dict[str, Any]:
+    """Prefer current metadata while retaining links missed on a partial rescan."""
+    merged = {}
+    keys = {
+        "code_repos": lambda r: r["full_name"].lower(),
+        "page_repos": lambda r: r["full_name"].lower(),
+        "gh_orgs": lambda r: r["owner"].lower(),
+        "hf_assets": lambda r: (r["type"], r["id"].lower()),
+        "project_pages": lambda url: url.rstrip("/"),
+        "venue_hints": str.lower,
+    }
+    for field, key in keys.items():
+        unique = {}
+        for item in (fresh.get(field) or []) + (previous.get(field) or []):
+            unique.setdefault(key(item), item)
+        merged[field] = list(unique.values())
+    code = {r["full_name"].lower() for r in merged["code_repos"]}
+    merged["page_repos"] = [r for r in merged["page_repos"] if r["full_name"].lower() not in code]
+    has_asset = any(a["type"] in ("model", "dataset", "space", "collection") for a in merged["hf_assets"])
+    merged["needs_pp_rescan"] = bool(merged["project_pages"] and not code and not has_asset)
+    return merged
+
+
 def update_history(
     history: List[Dict[str, Any]],
     snap_date: str,
@@ -217,7 +240,7 @@ def run_update(
     for pid, links in extracted.items():
         if has_trackable_links(links) or pid in entries or pid in hf_daily:
             rec = entries.setdefault(pid, {})
-            rec.update(links=links, last_pp_rescan=today_iso)
+            rec.update(links=merge_links(rec.get("links", {}), links), last_pp_rescan=today_iso)
     for pid, hf in hf_daily.items():
         if pid in papers_by_id:
             entries.setdefault(pid, {"links": {}})["last_hf_paper"] = hf
@@ -382,15 +405,25 @@ def run_update(
             counts[key] = counts.get(key, 0) + 1
     for item in tracked_items:
         pid = item["id"]
-        index[pid].update(heat=item["heat"], links=item["links"], history=item["history"][-2:])
+        history = [{"d": h["d"], "score": h["score"]} for h in item["history"]]
+        index[pid].update(heat=item["heat"], links=item["links"], history=history)
         item["topics"] = index[pid]["topics"]
         item["paper"] = papers_by_id[pid]
     updated_at = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    # Refresh active dates only. Once a date leaves the window its last index stays frozen.
+    by_date = {date: {} for date in window_dates}
+    for pid, record in index.items():
+        by_date[papers_by_id[pid]["_date"]][pid] = record
+    archive = heat_dir / "by-date"
+    for date, records in by_date.items():
+        if records:
+            save_json(archive / f"{date}.json", {"date": date, "as_of": today_iso, "papers": records})
     summary = {
-        "updated_at": updated_at, "window_days": window_days, "dates": window_dates,
+        "updated_at": updated_at, "today": today_iso, "window_days": window_days, "dates": window_dates,
         "total": len(index), "tracked": len(tracked_items), "daily": daily,
     }
-    save_json(heat_dir / "latest.json", {**summary, "papers": index})
+    archived_dates = sorted(p.stem for p in archive.glob("????-??-??.json") if p.stem < cutoff_iso)
+    save_json(heat_dir / "latest.json", {**summary, "archived_dates": archived_dates, "papers": index})
     save_json(heat_dir / "trending.json", {**summary, "papers": tracked_items})
     save_json(registry_path, {
         "extractor_version": LINK_EXTRACTOR_VERSION, "entries": entries,

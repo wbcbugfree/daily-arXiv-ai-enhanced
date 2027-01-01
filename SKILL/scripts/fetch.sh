@@ -1,60 +1,40 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-# 参数1: URL，参数2: 超时时间（毫秒），默认60000（1分钟）
-url=${1:-"https://dw-dengwei.github.io/daily-arXiv-ai-enhanced/?category=cs.CV"}
+url=${1:-"https://wbcbugfree.github.io/daily-arXiv-ai-enhanced/?json=all"}
 timeout=${2:-60000}
 
-# 检测 node 是否安装
-if ! command -v node &> /dev/null; then
-    echo "错误: Node.js 未安装"
-    echo "请先安装 Node.js: https://nodejs.org/"
+if ! command -v node >/dev/null; then
+    echo "Install Node.js to run this script." >&2
     exit 1
 fi
 
-# 检测 puppeteer 是否安装（更稳一点的写法）
-if ! node -e "require('puppeteer')" &> /dev/null; then
-    echo "警告: puppeteer 未安装"
-    echo "正在安装 puppeteer..."
-    npm install puppeteer
-    if [ $? -ne 0 ]; then
-        echo "错误: puppeteer 安装失败"
-        exit 1
-    fi
-    echo "puppeteer 安装成功"
+if ! node -e "require.resolve('puppeteer')" >/dev/null 2>&1; then
+    npm install puppeteer >&2
 fi
 
-# 执行抓取
-node -e "
+# Pass the URL as data, including any quotes, ampersands and non-ASCII terms.
+node - "$url" "$timeout" <<'NODE'
 const puppeteer = require('puppeteer');
+const [url, milliseconds] = process.argv.slice(2);
+const timeout = Number(milliseconds);
 
 (async () => {
+  if (!Number.isSafeInteger(timeout) || timeout <= 0) throw new Error('Invalid timeout');
+  const browser = await puppeteer.launch({headless: true});
   try {
-    const browser = await puppeteer.launch({
-      headless: 'new',
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--disable-gpu'
-      ]
-    });
-
     const page = await browser.newPage();
-
-    await page.goto('$url', {
-      waitUntil: 'networkidle0',
-      timeout: $timeout
-    });
-
-    const content = await page.evaluate(() => document.body.innerText);
-
-    console.log(content);
-
+    await page.goto(url, {waitUntil: 'domcontentloaded', timeout});
+    await page.waitForFunction(() => document.body.dataset.jsonReady === 'true' ||
+      document.body.textContent.trimStart().startsWith('{'), {timeout});
+    const result = JSON.parse(await page.evaluate(() => document.body.textContent));
+    console.log(JSON.stringify(result));
+    if (result.error) process.exitCode = 1;
+  } finally {
     await browser.close();
-  } catch (err) {
-    console.error('❌ Puppeteer 执行失败:');
-    console.error(err);
-    process.exit(1);
   }
-})();
-"
+})().catch(err => {
+  console.error(err.message);
+  process.exitCode = 1;
+});
+NODE

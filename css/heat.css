@@ -147,6 +147,30 @@
 
 .resource-links a:hover { color: #ae431b; }
 
+.signal-gain { color: #087361; font-weight: 650; }
+.heat-trend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 12px;
+  margin-bottom: 10px;
+  color: var(--text-secondary);
+  font: 500 11px/1.5 var(--font-mono);
+}
+.heat-spark {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 18px;
+  margin-left: auto;
+}
+.heat-spark i {
+  width: 5px;
+  border-radius: 2px 2px 0 0;
+  background: #eabea2;
+}
+.heat-spark i:last-child, .heat-spark i:hover { background: #c45a27; }
+
 .heat-details {
   border-radius: 10px;
   border: 1px solid var(--border-color);

@@ -25,7 +25,7 @@ from langchain.prompts import (
     SystemMessagePromptTemplate,
     HumanMessagePromptTemplate,
 )
-from structure import Structure, create_structure
+from structure import Structure, create_structure, normalize_topics
 
 if os.path.exists('.env'):
     dotenv.load_dotenv()
@@ -232,7 +232,7 @@ def process_single_item(
         try:
             response: Structure = chain.invoke({
                 "language": language,
-                "content": item['summary']
+                "content": f"{item.get('title', '')}\n{item['summary']}"
             })
             item['AI'] = response.model_dump()
             if not any(
@@ -271,12 +271,13 @@ def process_single_item(
                 except Exception as json_e:
                     print(f"Failed to parse JSON for {item.get('id', 'unknown')}: {json_e}", file=sys.stderr)
             
+            topics = normalize_topics(partial_data.get("topics")) if isinstance(partial_data, dict) else []
             partial_data = {
                 key: value for key, value in partial_data.items()
                 if key in default_ai_fields and isinstance(value, str) and value.strip()
             } if isinstance(partial_data, dict) else {}
             # Keep usable partial analysis, but don't count an empty fallback as success.
-            item['AI'] = {**default_ai_fields, **partial_data}
+            item['AI'] = {**default_ai_fields, **partial_data, "topics": topics}
             if not partial_data:
                 raise PaperAIError(f"No usable AI output for {item.get('id', 'unknown')}") from e
             print(f"Using partial AI data after {max_retries} attempts for {item.get('id', 'unknown')}: {list(partial_data.keys())}", file=sys.stderr)

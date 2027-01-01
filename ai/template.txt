@@ -1,6 +1,6 @@
-Please analyze the following paper abstract and provide your analysis entirely in {language}.
+Analyze the following paper title and abstract in {language}. Assign one or two primary research area IDs in topics.
 
 Content:
 {content}
 
-Remember: Your response for every field MUST be in {language}.
+Keep the topic IDs unchanged.

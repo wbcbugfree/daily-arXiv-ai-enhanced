@@ -5,12 +5,56 @@ const Heat = (() => {
   const picker = document.getElementById('topicFilter');
   const intro = document.getElementById('trendingHeader');
   const index = new Map();
+  const archives = new Map();
+  const pendingArchives = new Map();
+  const sortKey = trending ? 'trendingSortMode' : 'papersSortMode';
   let snapshot;
   let ready = false;
   let mode = trending ? 'heat' : 'default';
+  try {
+    const saved = localStorage.getItem(sortKey);
+    if (['smart', 'heat', 'rising'].includes(saved)) mode = saved;
+  } catch { /* Sorting still works without browser storage. */ }
 
   function get(paper) {
-    return index.get(paper.id);
+    return archives.get(paper.date)?.get(paper.id) || index.get(paper.id);
+  }
+
+  async function loadArchive(date) {
+    archives.set(date, new Map());
+    try {
+      const response = await fetch(DATA_CONFIG.getDataUrl(`heat/by-date/${date}.json`),
+        { signal: AbortSignal.timeout(15000) });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (data.date !== date || !data.papers) return;
+      for (const [id, info] of Object.entries(data.papers)) {
+        if (Array.isArray(info?.topics)) archives.get(date).set(id, { ...info, archived: data.as_of });
+      }
+    } catch { /* Leave the original papers available if an archive is missing. */ }
+  }
+
+  function loadOlderDates(papers) {
+    if (!snapshot?.archived_dates?.length) return;
+    const dates = new Set(papers.map(p => p.date));
+    const pending = [];
+    for (const date of snapshot.archived_dates) {
+      if (!dates.has(date)) continue;
+      if (!archives.has(date)) {
+        pendingArchives.set(date, loadArchive(date).finally(() => pendingArchives.delete(date)));
+      }
+      if (pendingArchives.has(date)) pending.push(pendingArchives.get(date));
+    }
+    if (!pending.length) return;
+    const requestId = papersLoadRequestId;
+    Promise.all(pending).then(() => {
+      if (requestId === papersLoadRequestId) renderPapers();
+    });
+  }
+
+  function repositoryText(paper) {
+    const links = get(paper)?.links;
+    return [paper.code_url, ...(links?.code_repos || []), ...(links?.page_repos || [])].join(' ');
   }
 
   function followed(paper) {
@@ -20,7 +64,7 @@ const Heat = (() => {
   function renderIntro(visible) {
     const { total, window_days, updated_at, daily, tracked } = snapshot;
     const topic = picker.value;
-    const filtered = topic === 'following' || currentCategory !== 'all';
+    const filtered = topic === 'following' || currentCategory !== 'all' || Boolean(textSearchQuery.trim());
     const label = topic === 'following' ? 'Following' : Topics.names.get(topic) || 'All topics';
     const counts = Object.entries(daily).map(([day, row]) => [
       day, filtered ? visible.filter(p => p.date === day).length : Number(row[topic]) || 0
@@ -63,6 +107,7 @@ const Heat = (() => {
   async function init() {
     if (trending) {
       document.title = 'Trending - Daily arXiv AI Enhanced';
+      document.getElementById('textSearchInput').placeholder = 'Search title, author, GitHub repo…';
       document.querySelector('.date-selector').hidden = true;
       const active = document.querySelector('.site-nav-link.active');
       active.classList.remove('active');
@@ -91,6 +136,7 @@ const Heat = (() => {
         const button = event.target.closest('[data-sort]');
         if (!button) return;
         mode = button.dataset.sort;
+        try { localStorage.setItem(sortKey, mode); } catch { /* Session only. */ }
         renderPapers();
       });
       picker.addEventListener('change', renderPapers);
@@ -115,7 +161,8 @@ const Heat = (() => {
   }
 
   function rank(papers) {
-    const covered = papers.some(p => index.has(p.id));
+    if (!trending && ready) loadOlderDates(papers);
+    const covered = papers.some(p => get(p));
     toolbar.hidden = !covered && !trending;
     if (toolbar.hidden) return papers;
     const selected = picker.value || 'all';
@@ -131,6 +178,8 @@ const Heat = (() => {
     picker.value = [...picker.options].some(o => o.value === selected) ? selected : 'all';
     if (picker.value === 'following') papers = papers.filter(followed);
     else if (picker.value !== 'all') papers = papers.filter(p => get(p)?.topics.includes(picker.value));
+    const searching = Boolean(textSearchQuery.trim());
+    if (trending && searching) papers = papers.filter(p => p.isMatched);
     if (trending) renderIntro(papers);
 
     for (const button of toolbar.querySelectorAll('[data-sort]')) {
@@ -142,7 +191,6 @@ const Heat = (() => {
     if (rising && papers.some(p => get(p)?.heat?.estimated)) count.textContent += ' · ≈ estimated';
     if (mode === 'default') return papers;
 
-    const searching = Boolean(textSearchQuery.trim());
     if (mode === 'smart' && !searching) {
       for (const paper of papers) {
         if (followed(paper)) {
@@ -153,14 +201,16 @@ const Heat = (() => {
     }
     return papers.sort((a, b) => {
       if ((searching || mode === 'smart') && a.isMatched !== b.isMatched) return a.isMatched ? -1 : 1;
-      const x = get(a)?.heat;
-      const y = get(b)?.heat;
-      if (rising) {
-        const diff = (y?.velocity || 0) - (x?.velocity || 0);
-        if (diff) return diff;
-      }
-      return (y?.score || 0) - (x?.score || 0) || (y?.stars || 0) - (x?.stars || 0);
+      return compare(get(a)?.heat, get(b)?.heat, mode);
     });
+  }
+
+  function compare(x, y, sort) {
+    if (sort === 'rising') {
+      const diff = (y?.velocity || 0) - (x?.velocity || 0);
+      if (diff) return diff;
+    }
+    return (y?.score || 0) - (x?.score || 0) || (y?.stars || 0) - (x?.stars || 0);
   }
 
   function safeLink(url) {
@@ -171,10 +221,36 @@ const Heat = (() => {
     return safeLink(get(paper)?.links?.code_repos?.[0]) || safeLink(paper.code_url);
   }
 
-  function link(url, label) {
+  function link(url, label, gain = 0) {
+    const delta = gain > 0 ? ` <span class="signal-gain">+${Number(gain)}</span>` : '';
     return safeLink(url)
-      ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`
+      ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}${delta}</a>`
       : '';
+  }
+
+  function trend(paper) {
+    const { heat, history = [], archived } = get(paper) || {};
+    if (!heat) return '';
+    const parts = [];
+    if (heat.category_rank && heat.category_size) {
+      const top = Math.ceil(100 * heat.category_rank / heat.category_size);
+      const rank = `#${Number(heat.category_rank)} of ${Number(heat.category_size)} tracked papers in the 14-day window`;
+      parts.push(`<span title="${rank}">Top ${top}% · ${escapeHtml(paper.category[0])}</span>`);
+    } else if (heat.category_percentile > 0) {
+      parts.push(`<span>Percentile ${Number(heat.category_percentile)} · ${escapeHtml(paper.category[0])}</span>`);
+    }
+    if (archived) parts.push(`<span>As of ${escapeHtml(archived)}</span>`);
+    if (history.length > 1) {
+      const points = history.slice(-14);
+      const max = Math.max(1, ...points.map(h => Number(h.score)));
+      const bars = points.map(h => {
+        const height = Math.max(2, Math.round(18 * Number(h.score) / max));
+        return `<i title="${escapeHtml(h.d)} · Heat ${Number(h.score)}" style="height:${height}px"></i>`;
+      });
+      const label = points.map(h => `${h.d} · ${Number(h.score)}`).join(', ');
+      parts.push(`<span class="heat-spark" role="img" aria-label="Heat history, ${escapeHtml(label)}">${bars.join('')}</span>`);
+    }
+    return parts.length ? `<div class="heat-trend">${parts.join('')}</div>` : '';
   }
 
   function badge(paper) {
@@ -192,16 +268,18 @@ const Heat = (() => {
     const stars = heat?.stars || paper.code_stars || 0;
     const code = codeUrl(paper);
     const assets = links.hf_assets || [];
-    const chips = [link(code, stars ? `Code ★ ${stars}` : 'Code')];
-    const hf = links.hf_paper;
-    if (hf) chips.push(link(hf, heat?.hf_upvotes ? `HF ↑ ${heat.hf_upvotes}` : 'HF Paper'));
+    const measured = heat && !heat.estimated;
+    const chips = [link(code, stars ? `Code ★ ${stars}` : 'Code', measured && heat.delta_stars)];
+    const hf = links.hf_paper || assets[0]?.url;
+    const votes = (heat?.hf_upvotes || 0) + (heat?.hf_asset_likes || 0);
+    if (hf) chips.push(link(hf, votes ? `HF ↑ ${votes}` : links.hf_paper ? 'HF Paper' : `HF ${assets[0].type}`,
+      measured && heat.delta_hf));
     if (expanded) {
       for (const repo of (links.code_repos || []).slice(1)) chips.push(link(repo, 'Code'));
       for (const asset of assets) chips.push(link(asset.url, `HF ${asset.type} · ${asset.id}`));
       for (const url of links.project_pages || []) chips.push(link(url, 'Project'));
       for (const url of links.page_repos || []) chips.push(link(url, 'Site source'));
     } else {
-      if (!hf && assets.length) chips.push(link(assets[0].url, `HF ${assets[0].type}`));
       if (links.project_pages?.length && links.project_pages[0] !== code) chips.push(link(links.project_pages[0], 'Project'));
     }
     return `<div class="resource-links">${chips.join('')}</div>`;
@@ -226,10 +304,11 @@ const Heat = (() => {
       <div class="score-row"><strong>Heat ${Number(h.score)} / 100</strong>
         <span>Community ${Number(h.community)} / 65</span><span>Growth ${Number(h.velocity)} / 25</span>
         <span>Openness ${Number(h.promo)} / 10</span></div>
-      <small>${note}</small>
+      <small>${note}${h.forks ? ` · ${Number(h.forks)} forks` : ''}</small>
+      ${trend(paper)}
       ${topics(paper)}${links(paper, true)}
     </section>`;
   }
 
-  return { trending, get ready() { return ready; }, init, rank, badge, topics, links, codeUrl, details };
+  return { trending, get ready() { return ready; }, init, rank, compare, repositoryText, badge, topics, trend, links, codeUrl, details };
 })();

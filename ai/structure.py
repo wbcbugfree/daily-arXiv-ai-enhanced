@@ -1,4 +1,21 @@
+import json
+from pathlib import Path
+
 from pydantic import BaseModel, Field, model_validator
+
+
+_catalog = Path(__file__).resolve().parents[1] / "heat_tracker" / "topics.json"
+TOPICS = {entry["id"]: entry["en"] for entry in json.loads(_catalog.read_text(encoding="utf-8"))["topics"]}
+
+
+def normalize_topics(values):
+    """Keep useful analysis even when a provider omits or mangles the tags."""
+    if isinstance(values, str):
+        values = values.split(",")
+    if not isinstance(values, list):
+        return []
+    ids = (v.strip().lower() for v in values if isinstance(v, str))
+    return list(dict.fromkeys(t for t in ids if t in TOPICS))[:2]
 
 
 class Structure(BaseModel):
@@ -7,6 +24,9 @@ class Structure(BaseModel):
     method: str = Field(description="method of this paper")
     result: str = Field(description="result of this paper")
     conclusion: str = Field(description="conclusion of this paper")
+    topics: list[str] = Field(description="One or two research area IDs from " + ", ".join(
+        f"{key} ({label})" for key, label in TOPICS.items()
+    ))
 
     @model_validator(mode="before")
     @classmethod
@@ -14,7 +34,9 @@ class Structure(BaseModel):
         # A missing-field error retains the other answers for recovery, while
         # a type error only reports the invalid value. All fields stay required.
         if isinstance(data, dict):
-            return {key: value for key, value in data.items() if isinstance(value, str)}
+            fields = {key: value for key, value in data.items() if isinstance(value, str)}
+            fields["topics"] = normalize_topics(data.get("topics"))
+            return fields
         return data
 
 

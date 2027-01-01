@@ -246,8 +246,9 @@ function isJsonMode() {
 }
 
 // 输出JSON格式的论文数据
-function outputJsonData(papers, category) {
+function outputJsonData(papers, category, extra = {}) {
   const jsonData = {
+    ...extra,
     category: category,
     author: urlAuthorParam || null,
     keywords: urlKeywordsParam || null,
@@ -260,7 +261,10 @@ function outputJsonData(papers, category) {
       summary: p.summary,
       date: p.date,
       url: p.url,
-      reason: p.matchReason
+      reason: p.matchReason,
+      heat: p.heat,
+      links: p.links,
+      topics: p.topics
     }))
   };
 
@@ -270,6 +274,7 @@ function outputJsonData(papers, category) {
 
   // 设置JSON内容
   document.body.textContent = JSON.stringify(jsonData, null, 2);
+  document.body.dataset.jsonReady = 'true';
 }
 
 // 根据category获取论文（复用现有逻辑）
@@ -369,6 +374,10 @@ function matchPapersByKeywordsOrAuthor(papers, keywords, author) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  if (HeatApi.requested) {
+    HeatApi.run();
+    return;
+  }
   initEventListeners();
 
   fetchGitHubStats();
@@ -712,7 +721,7 @@ async function fetchAvailableDates() {
     availableDates = [...new Set(dates)];
     availableDates.sort((a, b) => new Date(b) - new Date(a));
 
-    initDatePicker(); // Assuming this function uses availableDates
+    if (!HeatApi.requested) initDatePicker();
 
     return availableDates;
   } catch (error) {
@@ -1120,56 +1129,14 @@ function renderPapers() {
 
   // 文本搜索优先：当存在非空文本时，像关键词/作者一样只排序不隐藏
   if (textSearchQuery && textSearchQuery.trim().length > 0) {
-    const q = textSearchQuery.toLowerCase();
-
-    // 排序：匹配的排前
-    filteredPapers.sort((a, b) => {
-      const hayA = [
-        a.title,
-        a.authors,
-        Array.isArray(a.category) ? a.category.join(', ') : a.category,
-        a.summary,
-        a.details || '',
-        a.motivation || '',
-        a.method || '',
-        a.result || '',
-        a.conclusion || ''
-      ].join(' ').toLowerCase();
-      const hayB = [
-        b.title,
-        b.authors,
-        Array.isArray(b.category) ? b.category.join(', ') : b.category,
-        b.summary,
-        b.details || '',
-        b.motivation || '',
-        b.method || '',
-        b.result || '',
-        b.conclusion || ''
-      ].join(' ').toLowerCase();
-      const am = hayA.includes(q);
-      const bm = hayB.includes(q);
-      if (am && !bm) return -1;
-      if (!am && bm) return 1;
-      return 0;
-    });
-
-    // 标记匹配项，用于卡片样式与提示
-    filteredPapers.forEach(p => {
-      const hay = [
-        p.title,
-        p.authors,
-        Array.isArray(p.category) ? p.category.join(', ') : p.category,
-        p.summary,
-        p.details || '',
-        p.motivation || '',
-        p.method || '',
-        p.result || '',
-        p.conclusion || ''
-      ].join(' ').toLowerCase();
-      const matched = hay.includes(q);
-      p.isMatched = matched;
-      p.matchReason = matched ? [`文本: ${textSearchQuery}`] : undefined;
-    });
+    const q = textSearchQuery.trim().toLowerCase();
+    for (const p of filteredPapers) {
+      const hay = [p.title, p.authors, p.category.join(', '), p.summary, p.details,
+        p.motivation, p.method, p.result, p.conclusion, Heat.trending ? Heat.repositoryText(p) : ''];
+      p.isMatched = hay.join(' ').toLowerCase().includes(q);
+      if (p.isMatched) p.matchReason = [`文本: ${textSearchQuery}`];
+    }
+    filteredPapers.sort((a, b) => Number(b.isMatched) - Number(a.isMatched));
   } else {
     // 关键词和作者匹配，但不过滤，只排序
     if (activeKeywords.length > 0 || activeAuthors.length > 0) {
@@ -1393,6 +1360,7 @@ function renderPapers() {
       <p class="paper-card-authors">${formattedAuthors}</p>
       <p class="paper-card-summary">${highlightedSummary}</p>
       ${Heat.topics(paper)}
+      ${Heat.trend(paper)}
       <div class="paper-card-footer">
         ${Heat.links(paper)}
         <span class="paper-card-link">Read &rarr;</span>

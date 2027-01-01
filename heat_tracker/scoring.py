@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from typing import Any, Dict, List, Optional
 
 
@@ -163,9 +164,9 @@ def assign_category_percentiles(items: List[Dict[str, Any]]) -> None:
         n = len(scores)
         for item in cat_items:
             s = float(item.get("heat", {}).get("score", 0.0))
-            if n <= 1 or s <= 0:
-                pct = 100 if (n == 1 and s > 0) else 0
-            else:
-                less_or_eq = sum(1 for v in scores if v <= s)
-                pct = int(round((less_or_eq / n) * 100))
-            item.setdefault("heat", {})["category_percentile"] = pct
+            less_or_eq = bisect_right(scores, s)
+            heat = item.setdefault("heat", {})
+            heat["category_percentile"] = round(100 * less_or_eq / n) if s > 0 else 0
+            # Keep exact ranks as well. The top of a four-paper category is top 25%.
+            heat["category_rank"] = n - less_or_eq + 1 if s > 0 else None
+            heat["category_size"] = n
